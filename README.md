@@ -82,14 +82,21 @@ Dokumentacja interaktywna (Swagger) do testowania zapytsań dostępna jest w prz
 ---
 
 ## Główne punkty końcowe API
-| Metoda | Endpoint | Opis działania |
-| :--- | :---|:---------------|
-| `GET` | `/menu` | Pobiera listę dostępnych produktów z cenami netto i stawkami VAT. |
-| `POST` | `/sessions/open` | Otwiera zmianę kasową dla wskazanego kasjera i kasy (blokuje otwarcie drugiej sesji na tym samym stanowisku). |
-| `POST` | `/orders` | Rejestruje zamówienie, nadaje numer dobowy (1–99), rozlicza płatność i zdejmuje surowce z magazynu. |
-| `POST` | `/sessions/{session_id}/close` | Zamyka aktywną sesję kasową i zapisuje końcowy stan gotówki w kasie. |
-| `GET` | `/reports/daily` | Generuje raport dobowy zamkniętych sesji z podziałem na metody płatności (`CASH`, `CARD`, `BLIK`) oraz obliczeniem manka/superaty. |
-
+| Kategoria | Metoda | Endpoint | Opis działania |
+| :--- | :--- | :--- | :--- |
+| **Pracownicy** | `POST` | `/auth/login` | Uwierzytelnia pracownika na podstawie loginu i hasła oraz weryfikuje status aktywności konta. |
+| **Pracownicy** | `POST` | `/users` | Tworzy nowe konto pracownika z przypisaną rolą (`1` - Admin, `2` - Kierownik, `3` - Kasjer). |
+| **Pracownicy** | `PATCH` | `/users/{user_id}/deactivate` | Deaktywuje konto pracownika bez fizycznego usuwania rekordu z bazy danych. |
+| **Kasa** | `POST` | `/sessions/open` | Otwiera zmianę kasową dla wskazanego kasjera i stanowiska (blokuje otwarcie drugiej sesji na tej samej kasie). |
+| **Kasa** | `POST` | `/sessions/{session_id}/close` | Zamyka aktywną sesję kasową i zapisuje końcowy stan gotówki w szufladzie. |
+| **Menu** | `GET` | `/menu` | Pobiera listę aktywnych produktów z cenami netto i stawkami VAT. |
+| **Menu** | `POST` | `/menu` | Dodaje nową pozycję do menu wraz z powiązanymi składnikami receptury (BOM). |
+| **Menu** | `PATCH` | `/menu/{product_id}` | Aktualizuje cenę netto lub dostępność wybranego produktu w menu. |
+| **Magazyn** | `GET` | `/ingredients` | Zwraca stany magazynowe wszystkich surowców wraz z flagą ostrzegawczą `is_low_stock` poniżej progu minimalnego. |
+| **Magazyn** | `PATCH` | `/ingredients/{ingredient_id}/restock` | Przyjmuje dostawę surowca (operacja ograniczona wyłącznie dla Administratora lub Kierownika). |
+| **Sprzedaż** | `POST` | `/orders` | Rejestruje zamówienie, nadaje numer dobowy (1–99), rozlicza płatność i atomowo zdejmuje surowce z magazynu (`FOR UPDATE`). |
+| **Raporty** | `GET` | `/reports/daily` | Generuje raport dobowy zamkniętych sesji z podziałem na metody płatności (`CASH`, `CARD`, `BLIK`) oraz kalkulacją manka/superaty. |
+| **Raporty** | `GET` | `/reports/vat` | Generuje dobowy raport fiskalny sprzedaży w rozbiciu na stawki podatku VAT (netto, kwota VAT, brutto). |
 ---
 
 ## Dane Startowe (Testowe)
@@ -151,7 +158,7 @@ Standard loginu: `[pierwsza litera imienia][3 litery nazwiska][numer]`.
   ],
   "payment": {
     "method": "CASH",
-    "amount": 29.00,
+    "amount": 29.01,
     "cash_tendered": 50.00
   }
 }
@@ -159,6 +166,14 @@ Standard loginu: `[pierwsza litera imienia][3 litery nazwiska][numer]`.
 3. **Zamknięcie zmiany (`POST /sessions/1/close`)** - stan początkowy `200.00 PLN` + utarg gotówkowy `29.00 PLN` :
 ```json
 {
-  "closing_balance": 229.00
+  "closing_balance": 229.01
+}
+```
+
+4. **Przyjęcie dostawy na magazyn (`PATCH /ingredients/1/restock`)** - operacja dostępna wyłącznie dla Kierownika (`user_id: 2`) lub Administratora (`user_id: 1`):
+```json
+{
+  "manager_user_id": 2,
+  "added_amount": 50.000
 }
 ```

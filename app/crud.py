@@ -182,8 +182,156 @@ def get_daily_cash_report(db: Session):
         LEFT JOIN payments p ON p.order_id = o.id AND p.status = 'ACCEPTED'
         WHERE s.status = 'CLOSED'
           AND s.closed_at >= CURRENT_DATE
-        GROUP BY s.id, u.username, cr.register_name, s.opening_balance, s.closing_balance
+        GROUP BY s.id,u.first_name, u.last_name, u.username, cr.register_name, s.opening_balance, s.closing_balance
         ORDER BY s.closed_at DESC;
     """)
     result = db.execute(raw_query).mappings().all()
     return result
+
+def authenticate_user(db: Session, req: schemas.LoginRequest):
+    user = db.query(models.User).filter(models.User.username == req.username).first()
+    if not user or user.password != req.password:
+        raise HTTPException(status_code=401, detail="Nieprawidłowy login lub hasło.")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Konto pracownika jest nieaktywne.")
+    return {
+        "id": user.id,
+        "username": user.username,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "role": user.role,
+        "message": "Zalogowano pomyślnie."
+    }
+
+def create_user(db: Session, req: schemas.UserCreateRequest):
+    existing = db.query(models.User).filter(models.User.username == req.username).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Użytkownik o podanym loginie już istnieje.")
+    new_user = models.User(
+        username=req.username,
+        password=req.password,
+        first_name=req.first_name,
+        last_name=req.last_name,
+        role=req.role,
+        is_active=True
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    return new_user
+
+def deactivate_user(db: Session, user_id: int):
+    user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Nie znaleziono pracownika.")
+    user.is_active = False
+    db.commit()
+    db.refresh(user)
+    return user
+
+def create_menu_product(db: Session, req: schemas.MenuProductCreateRequest):
+    existing = db.query(models.MenuProduct).filter(models.MenuProduct.name == req.name).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Produkt o tej nazwie już istnieje w menu.")
+    try:
+        product = models.MenuProduct(
+            name=req.name,
+            category=req.category,
+            base_price_net=req.base_price_net,
+            vat_rate=req.vat_rate,
+            is_available=True
+        )
+        db.add(product)
+        db.flush()
+
+        for r in req.recipes:
+            ing = db.query(models.Ingredient).filter(models.Ingredient.id == r.ingredient_id).first()
+            if not ing:
+                raise HTTPException(status_code=404, detail=f"Surowiec ID={r.ingredient_id} nie istnieje.")
+            recipe_entry = models.Recipe(
+                product_id=product.id,
+                ingredient_id=r.ingredient_id,
+                amount=r.amount
+            )
+            db.add(recipe_entry)
+
+        db.commit()
+        db.refresh(product)
+        return product
+    except Exception:
+        db.rollback()
+        raise
+
+def update_menu_product(db: Session, product_id: int, req: schemas.MenuProductUpdateRequest):
+    product = db.query(models.MenuProduct).filter(models.MenuProduct.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Nie znaleziono produktu w menu.")
+    if req.base_price_net is not None:
+        product.base_price_net = req.base_price_net
+    if req.is_available is not None:
+        product.is_available = req.is_available
+    db.commit()
+    db.refresh(product)
+    return product
+
+def get_all_ingredients(db: Session):
+    ingredients = db.query(models.Ingredient).order_by(models.Ingredient.id).all()
+    result = []
+    for ing in ingredients:
+        result.append({
+            "id": ing.id,
+            "name": ing.name,
+            "stock_amount": ing.stock_amount,
+            "unit": ing.unit,
+            "min_threshold": ing.min_threshold,
+            "is_available": ing.is_available,
+            "is_low_stock": ing.stock_amount <= ing.min_threshold
+        })
+    return result
+
+def restock_ingredient(db: Session, ingredient_id: int, req: schemas.RestockRequest):
+    manager = db.query(models.User).filter(models.User.id == req.manager_user_id).first()
+    if not manager or manager.role not in (1, 2):
+        raise HTTPException(
+            status_code=403,
+            detail="Brak uprawnień. Korekty stanów magazynowych może wykonać tylko Administrator lub Kierownik."
+        )
+    ing = (
+        db.query(models.Ingredient)
+        .filter(models.Ingredient.id == ingredient_id)
+        .with_for_update()
+        .first()
+    )
+    if not ing:
+        raise HTTPException(status_code=404, detail="Nie znaleziono surowca.")
+
+    ing.stock_amount += req.added_amount
+    if ing.stock_amount > 0:
+        ing.is_available = True
+    db.commit()
+    db.refresh(ing)
+    return {
+        "id": ing.id,
+        "name": ing.name,
+        "stock_amount": ing.stock_amount,
+        "unit": ing.unit,
+        "min_threshold": ing.min_threshold,
+        "is_available": ing.is_available,
+        "is_low_stock": ing.stock_amount <= ing.min_threshold
+    }
+
+def get_daily_vat_report(db: Session):
+    raw_query = text("""
+        SELECT 
+            oi.vat_rate AS vat_rate,
+            ROUND(COALESCE(SUM(oi.unit_price_net * oi.quantity), 0.00), 2) AS total_net,
+            ROUND(COALESCE(SUM(oi.unit_price_net * oi.quantity * (oi.vat_rate / 100.0)), 0.00), 2) AS total_vat,
+            ROUND(COALESCE(SUM(oi.unit_price_net * oi.quantity * (1 + oi.vat_rate / 100.0)), 0.00), 2) AS total_gross
+        FROM order_items oi
+        JOIN orders o ON oi.order_id = o.id
+        WHERE o.status IN ('PAID', 'COMPLETED')
+          AND o.created_at >= CURRENT_DATE
+        GROUP BY oi.vat_rate
+        ORDER BY oi.vat_rate ASC;
+    """)
+    return db.execute(raw_query).mappings().all()

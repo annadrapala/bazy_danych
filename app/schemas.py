@@ -92,3 +92,68 @@ class DailyReportResponse(BaseModel):
     zadeklarowany_stan_koncowy: Optional[Decimal]
     roznica_manko_superata: Optional[Decimal]
 
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+class LoginResponse(BaseModel):
+    id: int
+    username: str
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    role: int
+    message: str
+
+class UserCreateRequest(BaseModel):
+    username: str
+    password: str
+    first_name: str
+    last_name: str
+    role: int = Field(..., ge=1, le=3, description="1 - Admin, 2 - Kierownik, 3 - Kasjer")
+
+class UserResponse(BaseModel):
+    id: int
+    username: str
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    role: int
+    is_active: bool
+
+    class Config:
+        from_attributes = True
+
+class RecipeItemInput(BaseModel):
+    ingredient_id: int
+    amount: Decimal = Field(..., gt=0)
+
+class MenuProductCreateRequest(BaseModel):
+    name: str
+    category: str
+    base_price_net: Decimal = Field(..., gt=0)
+    vat_rate: Decimal = Field(..., ge=0, le=100)
+    recipes: List[RecipeItemInput] = []
+
+class MenuProductUpdateRequest(BaseModel):
+    base_price_net: Optional[Decimal] = Field(None, gt=0)
+    is_available: Optional[bool] = None
+
+
+class IngredientResponse(BaseModel):
+    id: int
+    name: str
+    stock_amount: Decimal
+    unit: str
+    min_threshold: Decimal
+    is_available: bool
+    is_low_stock: bool
+
+class RestockRequest(BaseModel):
+    manager_user_id: int
+    added_amount: Decimal = Field(..., gt=0)
+
+class VatReportItemResponse(BaseModel):
+    vat_rate: Decimal
+    total_net: Decimal
+    total_vat: Decimal
+    total_gross: Decimal
+

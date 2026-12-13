@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from . import models, schemas, crud
 from .database import engine, get_db
 
+from fastapi.responses import RedirectResponse
 #tworzenie tabel ktore nie istnieja
 models.Base.metadata.create_all(bind=engine)
 
@@ -38,3 +39,39 @@ def create_order(req: schemas.CreateOrderTransactionRequest, db: Session = Depen
 @app.get("/reports/daily", response_model=List[schemas.DailyReportResponse], tags=["Raporty"])
 def get_daily_report(db: Session = Depends(get_db)):
     return crud.get_daily_cash_report(db)
+
+@app.post("/auth/login", response_model=schemas.LoginResponse, tags=["Pracownicy"])
+def login(req: schemas.LoginRequest, db: Session = Depends(get_db)):
+    return crud.authenticate_user(db, req)
+
+@app.post("/users", response_model=schemas.UserResponse, status_code=status.HTTP_201_CREATED, tags=["Pracownicy"])
+def create_user(req: schemas.UserCreateRequest, db: Session = Depends(get_db)):
+    return crud.create_user(db, req)
+
+@app.patch("/users/{user_id}/deactivate", response_model=schemas.UserResponse, tags=["Pracownicy"])
+def deactivate_user(user_id: int, db: Session = Depends(get_db)):
+    return crud.deactivate_user(db, user_id)
+
+@app.post("/menu", response_model=schemas.MenuProductResponse, status_code=status.HTTP_201_CREATED, tags=["Menu"])
+def add_menu_product(req: schemas.MenuProductCreateRequest, db: Session = Depends(get_db)):
+    return crud.create_menu_product(db, req)
+
+@app.patch("/menu/{product_id}", response_model=schemas.MenuProductResponse, tags=["Menu"])
+def update_menu_product(product_id: int, req: schemas.MenuProductUpdateRequest, db: Session = Depends(get_db)):
+    return crud.update_menu_product(db, product_id, req)
+
+@app.get("/ingredients", response_model=List[schemas.IngredientResponse], tags=["Magazyn"])
+def get_ingredients(db: Session = Depends(get_db)):
+    return crud.get_all_ingredients(db)
+
+@app.patch("/ingredients/{ingredient_id}/restock", response_model=schemas.IngredientResponse, tags=["Magazyn"])
+def restock_ingredient(ingredient_id: int, req: schemas.RestockRequest, db: Session = Depends(get_db)):
+    return crud.restock_ingredient(db, ingredient_id, req)
+
+@app.get("/reports/vat", response_model=List[schemas.VatReportItemResponse], tags=["Raporty"])
+def get_vat_report(db: Session = Depends(get_db)):
+    return crud.get_daily_vat_report(db)
+
+@app.get("/", include_in_schema=False)
+def redirect_to_docs():
+    return RedirectResponse(url="/docs")
