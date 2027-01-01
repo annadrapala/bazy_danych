@@ -55,7 +55,33 @@ def close_cash_session(db: Session, session_id: int, closing_balance: Decimal):
     session.status = "CLOSED"
     db.commit()
     db.refresh(session)
-    return session
+
+    cash_payments = (
+        db.query(func.coalesce(func.sum(models.Payment.amount), 0))
+        .join(models.Order, models.Payment.order_id == models.Order.id)
+        .filter(
+            models.Order.session_id == session_id,
+            models.Order.status.in_(["PAID", "COMPLETED"]),
+            models.Payment.method == "CASH",
+            models.Payment.status == "ACCEPTED",
+        )
+        .scalar()
+    )
+
+    expected_cash = session.opening_balance + cash_payments
+    difference = closing_balance - expected_cash
+
+    return {
+        "id": session.id,
+        "cash_register_id": session.cash_register_id,
+        "opened_at": session.opened_at,
+        "closed_at": session.closed_at,
+        "opening_balance": session.opening_balance,
+        "closing_balance": session.closing_balance,
+        "status": session.status,
+        "expected_cash": expected_cash,
+        "difference": difference,
+    }
 
 
 def process_sale_transaction(db: Session, req: schemas.CreateOrderTransactionRequest):
@@ -229,6 +255,10 @@ def deactivate_user(db: Session, user_id: int):
     db.refresh(user)
     return user
 
+def get_all_users(db: Session):
+    return db.query(models.User).order_by(models.User.id).all()
+
+
 def create_menu_product(db: Session, req: schemas.MenuProductCreateRequest):
     existing = db.query(models.MenuProduct).filter(models.MenuProduct.name == req.name).first()
     if existing:
@@ -335,3 +365,39 @@ def get_daily_vat_report(db: Session):
         ORDER BY oi.vat_rate ASC;
     """)
     return db.execute(raw_query).mappings().all()
+
+def get_product_recipes(db: Session, product_id: int):
+    product = db.query(models.MenuProduct).filter(models.MenuProduct.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Nie znaleziono produktu w menu.")
+    recipes = db.query(models.Recipe).filter(models.Recipe.product_id == product_id).all()
+    return [
+        {"ingredient_id": r.ingredient_id, "amount": r.amount}
+        for r in recipes
+    ]
+
+
+def update_product_recipes(db: Session, product_id: int, recipes: list[schemas.RecipeItemInput]):
+    product = db.query(models.MenuProduct).filter(models.MenuProduct.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Nie znaleziono produktu w menu.")
+    try:
+        # 1. Usuwamy stare powiązania receptury dla tego produktu
+        db.query(models.Recipe).filter(models.Recipe.product_id == product_id).delete()
+
+        # 2. Zapisujemy nową listę składników (sprawdzając, czy surowce istnieją)
+        for r in recipes:
+            ing = db.query(models.Ingredient).filter(models.Ingredient.id == r.ingredient_id).first()
+            if not ing:
+                raise HTTPException(status_code=404, detail=f"Surowiec ID={r.ingredient_id} nie istnieje.")
+            db.add(models.Recipe(
+                product_id=product_id,
+                ingredient_id=r.ingredient_id,
+                amount=r.amount
+            ))
+
+        db.commit()
+        return get_product_recipes(db, product_id)
+    except Exception:
+        db.rollback()
+        raise

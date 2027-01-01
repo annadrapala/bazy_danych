@@ -22,7 +22,7 @@ app.add_middleware(
 
 @app.get("/menu", response_model=List[schemas.MenuProductResponse], tags=["Menu"])
 def get_menu(db: Session = Depends(get_db)):
-    return db.query(models.MenuProduct).filter(models.MenuProduct.is_available == True).all()
+    return db.query(models.MenuProduct).all()
 
 @app.post("/sessions/open", response_model=schemas.CashSessionResponse, tags=["Kasa"])
 def open_session(req: schemas.OpenSessionRequest, db: Session = Depends(get_db)):
@@ -47,6 +47,9 @@ def login(req: schemas.LoginRequest, db: Session = Depends(get_db)):
 @app.post("/users", response_model=schemas.UserResponse, status_code=status.HTTP_201_CREATED, tags=["Pracownicy"])
 def create_user(req: schemas.UserCreateRequest, db: Session = Depends(get_db)):
     return crud.create_user(db, req)
+@app.get("/users", response_model=List[schemas.UserResponse], tags=["Pracownicy"])
+def get_users(db: Session = Depends(get_db)):
+    return crud.get_all_users(db)
 
 @app.patch("/users/{user_id}/deactivate", response_model=schemas.UserResponse, tags=["Pracownicy"])
 def deactivate_user(user_id: int, db: Session = Depends(get_db)):
@@ -75,3 +78,11 @@ def get_vat_report(db: Session = Depends(get_db)):
 @app.get("/", include_in_schema=False)
 def redirect_to_docs():
     return RedirectResponse(url="/docs")
+
+@app.get("/menu/{product_id}/recipes", response_model=List[schemas.RecipeItemInput], tags=["Menu"])
+def get_product_recipes(product_id: int, db: Session = Depends(get_db)):
+    return crud.get_product_recipes(db, product_id)
+
+@app.put("/menu/{product_id}/recipes", response_model=List[schemas.RecipeItemInput], tags=["Menu"])
+def update_product_recipes(product_id: int, recipes: List[schemas.RecipeItemInput], db: Session = Depends(get_db)):
+    return crud.update_product_recipes(db, product_id, recipes)

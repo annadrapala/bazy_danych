@@ -32,6 +32,8 @@ class CashSessionResponse(BaseModel):
     opening_balance: Decimal
     closing_balance: Optional[Decimal]
     status: str
+    expected_cash: Optional[Decimal] = None
+    difference: Optional[Decimal] = None
     class Config:
         from_attributes= True
 
