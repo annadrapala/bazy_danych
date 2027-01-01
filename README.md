@@ -1,19 +1,26 @@
-# Fast Food POS System - Backend API
+# Fast Food POS System
 
-Backendowy system klasy Point of Sale (POS) przeznaczony do obsługi lokalu gastronomicznego typu Fast Food. Aplikacja realizuje zarządzanie zmianami kasowymi, rejestrację sprzedaży, rozchod magazynowy oraz generowanie raportów dobowych.
+Pełny system klasy Point of Sale (POS) przeznaczony do obsługi lokalu gastronomicznego typu Fast Food. Aplikacja składa się z backendowego REST API oraz webowego interfejsu użytkownika (panelu WWW) i realizuje zarządzanie zmianami kasowymi, rejestrację sprzedaży, rozchód magazynowy, administrację personelem oraz generowanie raportów dobowych i fiskalnych VAT.
 
 ---
 
 ## Stos Technologiczny
 
+### Backend
 * **Język programowania:** Python 3.14
 * **Framework:** FastAPI
 * **Baza danych:** PostgreSQL
 
----
+### Frontend
+* **Biblioteka UI:** React (Vite)
+* **Stylowanie:** Tailwind CSS
+* **Ikony:** Lucide React (`lucide-react`)
+* **Komunikacja z API:** Axios (`src/api.js`)
 
+---
 ## Architektura i Założenia
 
+### Model danych i logika backend
 Model składa się z **10 tabel** zaprojektowanych z myślą o spójności finansowej i magazynowej:
 
 1. **Separacja odpowiedzialności finansowej:** Zamówienia (`orders`) są powiazane bezpośrednio z aktywną sesją kasową (`cash_sessions`), a nie bezpośrednio z kontem użytkownika (`users`). Pozwala to rozliczyć gotówkę na konkretnym stanowisku w ramach jednej zmiany.
@@ -24,63 +31,77 @@ Model składa się z **10 tabel** zaprojektowanych z myślą o spójności finan
     * '1' - Administrator
     * '2' - Kierownik
     * '3' - Kasjer
-
+### Założenia frontendu
+1. **Autoryzacja użytkownika:** Po poprawnym zalogowaniu (`POST /auth/login`) aplikacja przechowuje obiekt zalogowanego pracownika oraz przekazuje jego `id` i `role` do poszczególnych widoków (m.in. w celu powiązania otwieranej zmiany kasowej z konkretnym kasjerem oraz dostosowania dostępności ekranów na podstawie roli).
+2. **Trwałość sesji kasowej:** Aktywna sesja kasowa (`cash_session`) zapisywana jest w `localStorage` pod kluczem `pos_session_{user.id}`, dzięki czemu odświeżenie strony nie przerywa pracy kasjera.
+3. **Ochrona przed błędami zmiennoprzecinkowymi (IEEE 754):** Wszystkie sumy koszyka (`totalNetto`, `totalBrutto`, `totalVat`), kwota wpłaconej gotówki (`cashNum`) oraz reszta do wydania (`changeAmount`) są jawnie zaokrąglane do 2 miejsc po przecinku (`Number(val.toFixed(2))`). Eliminuje to problem blokowania zamknięcia paragonu przy równych kwotach (np. `30.00 zł`).
+4. **Filtrowanie po dacie i agregacja po stronie klienta:** Panel raportów wysyła opcjonalny parametr query `report_date` do backendu, a zwrócone dane grupuje według `data_raportu` od najnowszego dnia i wylicza podsumowania dzienne (netto, VAT, brutto) bez dodatkowych zapytań do serwera.
 ---
 ## Struktura projektu
 
-```text
+``text
 ├── bazy_danych/
-│   └── app/
-│       ├── __init__.py
-│       ├── database.py
-│       ├── models.py
-│       ├── schemas.py
-│       ├── crud.py
-│       └── main.py
-├── .env
-├── seed_data.sql
-├── requirements.txt
+│   ├── app/
+│   │   ├── __init__.py
+│   │   ├── database.py
+│   │   ├── models.py
+│   │   ├── schemas.py
+│   │   ├── crud.py
+│   │   └── main.py
+│   ├── .env
+│   ├── seed_data.sql
+│   └── requirements.txt
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── PosPanel.jsx
+│   │   │   ├── MenuPanel.jsx
+│   │   │   ├── UsersPanel.jsx
+│   │   │   ├── ReportsPanel.jsx
+│   │   │   └── WarehousePanel.jsx
+│   │   ├── api.js
+│   │   ├── App.jsx
+│   │   └── main.jsx
+│   └── package.json
 └── README.md
 ```
 ---
 
-## Instalacja i Uruchomienie
+## Instalacja i Uruchomienie 
 
 ### 1. Wymagania wstępne
-- Zainstalowany **Python 3.14**
-- Uruchomiony **PostgreSQL** z utworzoną pustą bazą danych o nazwie `pos_system`
+* Zainstalowany i uruchomiony **Docker Desktop** (na systemie Windows z włączonym silnikiem **WSL 2**).
+* Nie jest wymagana lokalna instalacja Pythona, PostgreSQL ani Node.js.
 
-### 2. Utworzenie i aktywacja środowiska wirtualnego
-W terminalu w głównym katalogu projektu (`bazy_danych`):
+### 2. Konfiguracja zmiennych środowiskowych
+W głównym katalogu projektu (obok pliku `docker-compose.yml`) lub w katalogu backendu upewnij się, że istnieje plik `.env` z konfiguracją połączenia do bazy danych (zgodnie z `docker-compose.yml`).
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
+### 3. Uruchomienie wszystkich serwisów
+Otwórz terminal w głównym katalogu projektu (tam, gdzie znajduje się plik `docker-compose.yml`) i uruchom aplikację poleceniem:
 
-### 3. Instalacja zależności
 ```bash
-pip install -r requirements.txt
-```
-
-### 4. Konfiguracja połączenia z bazą danych
-W głównym folderze projektu utwórz plik `.env` i wpisz w nim adres połączenia ze swoją bazą PostgreSQL:
-
-```env
-DATABASE_URL=postgresql://postgres:twoje_haslo@localhost:5432/pos_system
-```
-
-### 5. Uruchomienie aplikacji
-```bash
-uvicorn app.main:app --reload
+docker compose up -d --build
 ```
 Przy pierwszm uruchomieniu aplikacja automatycznie utworzy w bazie wszystkie 10 tabel.
 
-Dokumentacja interaktywna (Swagger) do testowania zapytsań dostępna jest w przeglądarce pod adresem:
-`[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)`
+Po uruchomieniu kontenerów w przeglądarce dostępne są:
+* **Aplikacja frontendowa:** `http://127.0.0.1:5173`
+* **Dokumentacja interaktywna (Swagger):** `http://127.0.0.1:8000`
 
 ---
 
+## Zaimplementowane ekrany i funkcjonalności
+
+| Ekran | Endpoint API | Opis funkcjonalności |
+| :--- | :--- | :--- | :--- |
+| **Ekran logowania** | `POST` | `/auth/login` | Uwierzytelnianie pracownika na podstawie loginu i hasła, weryfikacja statusu aktywności konta, przekierowanie do głównego panelu roboczego. |
+| **Panel sprzedaży** | (`PosPanel.jsx`) | `GET /menu`<br>`POST /sessions/open`<br>`POST /sessions/{id}/close`<br>`POST /orders` | Otwieranie i zamykanie zmian kasowych (z podaniem kwoty rozpoczęcia zmiany oraz wyświetleniem oczewkiwanego salda oraz różnicy manko/superata po zakończeniu zmiany), filtrowanie menu po kategoriach, obsługa koszyka (kwota netto, vat, brutto), obsługa płatności (karta, gotówka, BLIK) z walidacją gotówki i wyliczeniem reszty oraz potwierdzenie przyjęcia zamówienie wraz z jego numerem. |
+| **Panel magazynu** | (`WarehousePanel.jsx`) | `GET /ingredients`<br>`PATCH /ingredients/{ingredient_id}/restock` | Przyjmowanie dostawy produktów, wyświetlenie stanów magazynowych produktów wraz z ostrzegawczym oznaczeniem niskiego stanu (ekran dostępny tylko dla Administratora i Kierownika). |
+| **Panel Menu i Receptur** (`MenuPanel.jsx` | `GET /menu`<br>`POST /menu`<br>`PATCH /menu/{id}`<br>`GET /ingredients` | Przeglądanie i edycja pozycji w menu oraz ich receptur, przeglądanie i edycja cen netto, dodawanie pozycji do menu wraz z recepturą (ekran dostępny tylko dla Administratora i Kierownika).
+| **Panel raportów**  | (`ReportsPanel.jsx`) | `GET /reports/daily`<br>`GET /reports/vat` | Zestawienie zamkniętych sesji kasowych z wyszczególnieniem rodzajów płatności, użytkownikiem, i wartością różnicy/superaty pogrupowane po dacie raportu, zestawienie utargu brutto i netto oraz sumy podatku vat w raporcie fiskalnym pogrupowanym po dacie. |
+
+
+---
 ## Główne punkty końcowe API
 | Kategoria | Metoda | Endpoint | Opis działania |
 | :--- | :--- | :--- | :--- |
