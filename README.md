@@ -39,7 +39,7 @@ Model składa się z **10 tabel** zaprojektowanych z myślą o spójności finan
 ---
 ## Struktura projektu
 
-``text
+```text
 ├── bazy_danych/
 │   ├── app/
 │   │   ├── __init__.py
