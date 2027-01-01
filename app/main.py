@@ -1,7 +1,8 @@
-from typing import List
 from fastapi import FastAPI, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
+from typing import List, Optional
+from datetime import date
 
 from . import models, schemas, crud
 from .database import engine, get_db
@@ -37,8 +38,9 @@ def create_order(req: schemas.CreateOrderTransactionRequest, db: Session = Depen
     return crud.process_sale_transaction(db, req)
 
 @app.get("/reports/daily", response_model=List[schemas.DailyReportResponse], tags=["Raporty"])
-def get_daily_report(db: Session = Depends(get_db)):
-    return crud.get_daily_cash_report(db)
+def get_daily_report(report_date: Optional[date] = None, db: Session = Depends(get_db)):
+    return crud.get_daily_cash_report(db, report_date)
+
 
 @app.post("/auth/login", response_model=schemas.LoginResponse, tags=["Pracownicy"])
 def login(req: schemas.LoginRequest, db: Session = Depends(get_db)):
@@ -72,8 +74,9 @@ def restock_ingredient(ingredient_id: int, req: schemas.RestockRequest, db: Sess
     return crud.restock_ingredient(db, ingredient_id, req)
 
 @app.get("/reports/vat", response_model=List[schemas.VatReportItemResponse], tags=["Raporty"])
-def get_vat_report(db: Session = Depends(get_db)):
-    return crud.get_daily_vat_report(db)
+def get_vat_report(report_date: Optional[date] = None, db: Session = Depends(get_db)):
+    return crud.get_daily_vat_report(db, report_date)
+
 
 @app.get("/", include_in_schema=False)
 def redirect_to_docs():

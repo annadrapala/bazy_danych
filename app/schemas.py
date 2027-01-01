@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, date
 from decimal import Decimal
 from typing import Optional, List
 from pydantic import BaseModel, Field
@@ -83,6 +83,7 @@ class OrderResponse(BaseModel):
 
 # Raport dobowy
 class DailyReportResponse(BaseModel):
+    data_raportu: date
     session_id: int
     kasjer: str
     stanowisko_kasowe: str
@@ -154,6 +155,7 @@ class RestockRequest(BaseModel):
     added_amount: Decimal = Field(..., gt=0)
 
 class VatReportItemResponse(BaseModel):
+    data_raportu: date
     vat_rate: Decimal
     total_net: Decimal
     total_vat: Decimal

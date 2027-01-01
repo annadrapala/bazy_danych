@@ -188,9 +188,10 @@ def process_sale_transaction(db: Session, req: schemas.CreateOrderTransactionReq
         raise
 
 
-def get_daily_cash_report(db: Session):
+def get_daily_cash_report(db: Session, report_date: date | None = None):
     raw_query = text("""
         SELECT 
+            DATE(s.closed_at) AS data_raportu,
             s.id AS session_id,
             COALESCE(u.first_name || ' ' || u.last_name, u.username) AS kasjer,
             cr.register_name AS stanowisko_kasowe,
@@ -207,12 +208,13 @@ def get_daily_cash_report(db: Session):
         LEFT JOIN orders o ON o.session_id = s.id AND o.status IN ('PAID', 'COMPLETED')
         LEFT JOIN payments p ON p.order_id = o.id AND p.status = 'ACCEPTED'
         WHERE s.status = 'CLOSED'
-          AND s.closed_at >= CURRENT_DATE
-        GROUP BY s.id,u.first_name, u.last_name, u.username, cr.register_name, s.opening_balance, s.closing_balance
-        ORDER BY s.closed_at DESC;
+          AND (CAST(:report_date AS DATE) IS NULL OR DATE(s.closed_at) = CAST(:report_date AS DATE))
+        GROUP BY DATE(s.closed_at), s.id, u.first_name, u.last_name, u.username, cr.register_name, s.opening_balance, s.closing_balance
+        ORDER BY data_raportu DESC, s.closed_at DESC;
     """)
-    result = db.execute(raw_query).mappings().all()
+    result = db.execute(raw_query, {"report_date": report_date}).mappings().all()
     return result
+
 
 def authenticate_user(db: Session, req: schemas.LoginRequest):
     user = db.query(models.User).filter(models.User.username == req.username).first()
@@ -350,9 +352,10 @@ def restock_ingredient(db: Session, ingredient_id: int, req: schemas.RestockRequ
         "is_low_stock": ing.stock_amount <= ing.min_threshold
     }
 
-def get_daily_vat_report(db: Session):
+def get_daily_vat_report(db: Session, report_date: date | None = None):
     raw_query = text("""
         SELECT 
+            DATE(o.created_at) AS data_raportu,
             oi.vat_rate AS vat_rate,
             ROUND(COALESCE(SUM(oi.unit_price_net * oi.quantity), 0.00), 2) AS total_net,
             ROUND(COALESCE(SUM(oi.unit_price_net * oi.quantity * (oi.vat_rate / 100.0)), 0.00), 2) AS total_vat,
@@ -360,11 +363,12 @@ def get_daily_vat_report(db: Session):
         FROM order_items oi
         JOIN orders o ON oi.order_id = o.id
         WHERE o.status IN ('PAID', 'COMPLETED')
-          AND o.created_at >= CURRENT_DATE
-        GROUP BY oi.vat_rate
-        ORDER BY oi.vat_rate ASC;
+          AND (CAST(:report_date AS DATE) IS NULL OR DATE(o.created_at) = CAST(:report_date AS DATE))
+        GROUP BY DATE(o.created_at), oi.vat_rate
+        ORDER BY data_raportu DESC, oi.vat_rate ASC;
     """)
-    return db.execute(raw_query).mappings().all()
+    return db.execute(raw_query, {"report_date": report_date}).mappings().all()
+
 
 def get_product_recipes(db: Session, product_id: int):
     product = db.query(models.MenuProduct).filter(models.MenuProduct.id == product_id).first()

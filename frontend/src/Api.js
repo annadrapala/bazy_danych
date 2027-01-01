@@ -42,8 +42,9 @@ export const warehouseAPI = {
 };
 
 export const reportsAPI = {
-  getDaily: () => api.get('/reports/daily'),
-  getVat: () => api.get('/reports/vat'),
+  getDaily: (date) => api.get('/reports/daily', { params: date ? { report_date: date } : {} }),
+  getVat: (date) => api.get('/reports/vat', { params: date ? { report_date: date } : {} }),
 };
+
 
 export default api;
